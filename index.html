@@ -1,0 +1,672 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TLSR825x Telink OTA Fast Logger</title>
+<style>
+    :root {
+        color-scheme: light dark;
+        --bg: #f6f7f9;
+        --fg: #17202a;
+        --muted: #667085;
+        --line: #d0d5dd;
+        --panel: #ffffff;
+        --accent: #0f766e;
+        --danger: #b42318;
+        --ok: #027a48;
+        --warn: #b54708;
+        --mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
+    }
+    @media (prefers-color-scheme: dark) {
+        :root {
+            --bg: #101418;
+            --fg: #eef2f6;
+            --muted: #9aa4b2;
+            --line: #344054;
+            --panel: #171c22;
+            --accent: #2dd4bf;
+            --danger: #f97066;
+            --ok: #32d583;
+            --warn: #fdb022;
+        }
+    }
+    * { box-sizing: border-box; }
+    body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-size: 14px;
+        line-height: 1.45;
+    }
+    main {
+        max-width: 1180px;
+        margin: 0 auto;
+        padding: 18px;
+    }
+    h1 {
+        margin: 0 0 14px;
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: 0;
+    }
+    h2 {
+        margin: 0 0 10px;
+        font-size: 15px;
+        font-weight: 650;
+    }
+    .layout {
+        display: grid;
+        grid-template-columns: minmax(320px, 420px) 1fr;
+        gap: 14px;
+        align-items: start;
+    }
+    .panel {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 14px;
+    }
+    .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+    }
+    label {
+        display: grid;
+        gap: 5px;
+        color: var(--muted);
+        font-size: 12px;
+    }
+    input, select, button {
+        min-height: 34px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: transparent;
+        color: var(--fg);
+        font: inherit;
+    }
+    input, select {
+        width: 100%;
+        padding: 6px 8px;
+    }
+    input[type="file"] {
+        padding: 4px 6px;
+    }
+    .check {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        color: var(--fg);
+        font-size: 13px;
+    }
+    .check input {
+        width: auto;
+        min-height: auto;
+    }
+    .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 12px;
+    }
+    button {
+        padding: 7px 12px;
+        cursor: pointer;
+        background: var(--panel);
+    }
+    button.primary {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: #fff;
+    }
+    button:disabled {
+        opacity: .55;
+        cursor: not-allowed;
+    }
+    progress {
+        width: 100%;
+        height: 16px;
+        margin: 10px 0 6px;
+    }
+    .stats {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+    }
+    .stat {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 8px;
+        min-width: 0;
+    }
+    .stat span {
+        display: block;
+        color: var(--muted);
+        font-size: 12px;
+    }
+    .stat strong {
+        display: block;
+        overflow-wrap: anywhere;
+        font-family: var(--mono);
+        font-size: 13px;
+        font-weight: 650;
+        margin-top: 2px;
+    }
+    #status {
+        color: var(--muted);
+        font-family: var(--mono);
+        overflow-wrap: anywhere;
+    }
+    #log {
+        height: min(62vh, 680px);
+        overflow: auto;
+        margin: 0;
+        padding: 10px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: color-mix(in srgb, var(--panel) 86%, #000 14%);
+        font-family: var(--mono);
+        font-size: 12px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+    .ok { color: var(--ok); }
+    .warn { color: var(--warn); }
+    .danger { color: var(--danger); }
+    @media (max-width: 880px) {
+        .layout { grid-template-columns: 1fr; }
+        .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+</style>
+</head>
+<body>
+<main>
+    <h1>TLSR825x Telink OTA Fast Logger</h1>
+    <div class="layout">
+        <section class="panel">
+            <h2>连接与固件</h2>
+            <label>OTA Service UUID
+                <input id="serviceUuid" value="00010203-0405-0607-0809-0a0b0c0d1912" maxlength="36">
+            </label>
+            <label>OTA Characteristic UUID
+                <input id="charUuid" value="00010203-0405-0607-0809-0a0b0c0d2b12" maxlength="36">
+            </label>
+            <div class="grid">
+                <label>设备名前缀
+                    <input id="namePrefix" value="" placeholder="LYWSD03,ATC">
+                </label>
+                <label>写入方式
+                    <select id="writeMode">
+                        <option value="auto">自动优先无响应</option>
+                        <option value="without">强制无响应</option>
+                        <option value="with">强制有响应</option>
+                        <option value="legacy">兼容 writeValue</option>
+                    </select>
+                </label>
+            </div>
+            <label class="check">
+                <input id="hideUnknown" type="checkbox" checked>
+                隐藏未知设备
+            </label>
+            <label>固件 bin
+                <input id="file" type="file" accept=".bin">
+            </label>
+
+            <h2 style="margin-top:16px">吞吐参数</h2>
+            <div class="grid">
+                <label>Read checkpoint 间隔
+                    <input id="readEvery" type="number" min="0" max="512" step="8" value="64">
+                </label>
+                <label>UI刷新间隔
+                    <input id="uiEvery" type="number" min="1" max="512" step="1" value="32">
+                </label>
+                <label>主循环让步间隔
+                    <input id="yieldEvery" type="number" min="0" max="1024" step="1" value="128">
+                </label>
+                <label>开始后等待 ms
+                    <input id="startDelayMs" type="number" min="0" max="3000" step="50" value="300">
+                </label>
+            </div>
+            <label class="check">
+                <input id="readAtEnd" type="checkbox" checked>
+                结束命令后读取一次 OTA 特征值
+            </label>
+            <label class="check">
+                <input id="verboseBlockLog" type="checkbox">
+                显示每个 block 的详细日志
+            </label>
+
+            <div class="actions">
+                <button id="connectBtn">连接</button>
+                <button id="disconnectBtn">断开</button>
+                <button id="startBtn" class="primary" disabled>开始 OTA</button>
+                <button id="abortBtn" disabled>停止</button>
+                <button id="downloadBtn">下载日志</button>
+                <button id="clearBtn">清空日志</button>
+            </div>
+        </section>
+
+        <section class="panel">
+            <h2>状态</h2>
+            <div id="status">等待连接</div>
+            <progress id="progress" value="0" max="1"></progress>
+            <div class="stats">
+                <div class="stat"><span>文件大小</span><strong id="fileSize">-</strong></div>
+                <div class="stat"><span>Block</span><strong id="blockInfo">-</strong></div>
+                <div class="stat"><span>耗时</span><strong id="elapsed">-</strong></div>
+                <div class="stat"><span>吞吐</span><strong id="speed">-</strong></div>
+                <div class="stat"><span>Write p50/p95</span><strong id="writeStats">-</strong></div>
+                <div class="stat"><span>Read p50/p95</span><strong id="readStats">-</strong></div>
+                <div class="stat"><span>设备</span><strong id="deviceName">-</strong></div>
+                <div class="stat"><span>特征属性</span><strong id="charProps">-</strong></div>
+            </div>
+            <h2 style="margin-top:14px">日志</h2>
+            <pre id="log"></pre>
+        </section>
+    </div>
+</main>
+
+<script>
+(() => {
+    'use strict';
+
+    const DEFAULT_SERVICE = '00010203-0405-0607-0809-0a0b0c0d1912';
+    const DEFAULT_CHAR = '00010203-0405-0607-0809-0a0b0c0d2b12';
+
+    const $ = (id) => document.getElementById(id);
+    const state = {
+        device: null,
+        server: null,
+        service: null,
+        characteristic: null,
+        firmware: null,
+        firmwareSize: 0,
+        blockCount: 0,
+        running: false,
+        abort: false,
+        startTime: 0,
+        logs: [],
+        writeDurations: [],
+        readDurations: []
+    };
+    window.__tlsr825xOtaState = state;
+
+    function nowMs() {
+        return performance.now();
+    }
+
+    function wallClock() {
+        const d = new Date();
+        return d.toISOString();
+    }
+
+    function toHex(bytes) {
+        return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    function fromHex(hex) {
+        const out = new Uint8Array(hex.length / 2);
+        for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
+        return out;
+    }
+
+    function sleep(ms) {
+        return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    function nextFrame() {
+        return new Promise(resolve => requestAnimationFrame(resolve));
+    }
+
+    function percentile(values, p) {
+        if (!values.length) return 0;
+        const sorted = values.slice().sort((a, b) => a - b);
+        const idx = (sorted.length - 1) * p;
+        const lo = Math.floor(idx);
+        const hi = Math.ceil(idx);
+        if (lo === hi) return sorted[lo];
+        return sorted[lo] * (hi - idx) + sorted[hi] * (idx - lo);
+    }
+
+    function setStatus(text, cls = '') {
+        $('status').className = cls;
+        $('status').textContent = text;
+    }
+
+    function logEvent(dir, op, detail = {}) {
+        const t = nowMs();
+        const entry = {
+            t_ms: Number(t.toFixed(3)),
+            wall_time: wallClock(),
+            dir,
+            op,
+            ...detail
+        };
+        state.logs.push(entry);
+        if (op === 'write-block' && !$('verboseBlockLog').checked) {
+            return;
+        }
+        const blockText = detail.block === undefined ? '' : ` block=${detail.block}`;
+        const durText = detail.duration_ms === undefined ? '' : ` ${detail.duration_ms.toFixed(3)}ms`;
+        const hexText = detail.hex ? ` ${detail.hex}` : '';
+        $('log').textContent += `[${entry.t_ms.toFixed(3)}] ${dir} ${op}${blockText}${durText}${hexText}\n`;
+        $('log').scrollTop = $('log').scrollHeight;
+    }
+
+    function crc16Modbus(bytes, end) {
+        let crc = 0xffff;
+        for (let i = 0; i < end; i++) {
+            crc ^= bytes[i];
+            for (let bit = 0; bit < 8; bit++) {
+                crc = (crc & 1) ? ((crc >>> 1) ^ 0xa001) : (crc >>> 1);
+            }
+        }
+        return crc & 0xffff;
+    }
+
+    function makeBlock(blockNr) {
+        const packet = new Uint8Array(20);
+        packet[0] = blockNr & 0xff;
+        packet[1] = (blockNr >>> 8) & 0xff;
+        packet.set(state.firmware.subarray(blockNr * 16, blockNr * 16 + 16), 2);
+        const crc = crc16Modbus(packet, 18);
+        packet[18] = crc & 0xff;
+        packet[19] = (crc >>> 8) & 0xff;
+        return packet;
+    }
+
+    function updateStats(blockNr = 0) {
+        const elapsed = state.startTime ? (nowMs() - state.startTime) / 1000 : 0;
+        const sentBytes = Math.min(blockNr * 16, state.firmwareSize);
+        const speed = elapsed > 0 ? sentBytes / elapsed : 0;
+        $('progress').max = Math.max(state.blockCount, 1);
+        $('progress').value = Math.min(blockNr, state.blockCount);
+        $('blockInfo').textContent = `${blockNr}/${state.blockCount}`;
+        $('elapsed').textContent = elapsed ? `${elapsed.toFixed(2)} s` : '-';
+        $('speed').textContent = elapsed ? `${speed.toFixed(0)} B/s` : '-';
+        $('writeStats').textContent = state.writeDurations.length
+            ? `${percentile(state.writeDurations, .5).toFixed(2)}/${percentile(state.writeDurations, .95).toFixed(2)} ms`
+            : '-';
+        $('readStats').textContent = state.readDurations.length
+            ? `${percentile(state.readDurations, .5).toFixed(2)}/${percentile(state.readDurations, .95).toFixed(2)} ms`
+            : '-';
+    }
+
+    function characteristicPropsText(ch) {
+        if (!ch || !ch.properties) return '-';
+        const props = ch.properties;
+        const names = [];
+        if (props.read) names.push('read');
+        if (props.write) names.push('write');
+        if (props.writeWithoutResponse) names.push('writeWithoutResponse');
+        if (props.notify) names.push('notify');
+        if (props.indicate) names.push('indicate');
+        return names.join(',') || '-';
+    }
+
+    function selectedWriteApi() {
+        const mode = $('writeMode').value;
+        const ch = state.characteristic;
+        if (!ch) throw new Error('Characteristic not ready');
+        if (mode === 'without') return 'without';
+        if (mode === 'with') return 'with';
+        if (mode === 'legacy') return 'legacy';
+        if (ch.properties && ch.properties.writeWithoutResponse && ch.writeValueWithoutResponse) return 'without';
+        if (ch.properties && ch.properties.write && ch.writeValueWithResponse) return 'with';
+        return 'legacy';
+    }
+
+    async function writeBytes(bytes, op, block) {
+        const api = selectedWriteApi();
+        const t0 = nowMs();
+        if (api === 'without' && state.characteristic.writeValueWithoutResponse) {
+            await state.characteristic.writeValueWithoutResponse(bytes);
+        } else if (api === 'with' && state.characteristic.writeValueWithResponse) {
+            await state.characteristic.writeValueWithResponse(bytes);
+        } else {
+            await state.characteristic.writeValue(bytes);
+        }
+        const dt = nowMs() - t0;
+        state.writeDurations.push(dt);
+        logEvent('TX', op, {
+            block,
+            len: bytes.length,
+            api,
+            duration_ms: dt,
+            hex: toHex(bytes)
+        });
+    }
+
+    async function readCheckpoint(block) {
+        const t0 = nowMs();
+        const value = await state.characteristic.readValue();
+        const dt = nowMs() - t0;
+        const bytes = new Uint8Array(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength));
+        state.readDurations.push(dt);
+        logEvent('RX', 'read-checkpoint', {
+            block,
+            len: bytes.length,
+            duration_ms: dt,
+            hex: toHex(bytes)
+        });
+        return bytes;
+    }
+
+    async function loadFirmware(file) {
+        const raw = new Uint8Array(await file.arrayBuffer());
+        if (raw.length < 12) throw new Error('固件太短');
+        const magic = Array.from(raw.subarray(8, 12)).map(b => String.fromCharCode(b)).join('');
+        if (magic !== 'KNLT') throw new Error('不是 Telink bin：偏移 8 处未找到 KNLT');
+
+        const paddedLength = Math.ceil(raw.length / 16) * 16;
+        const padded = new Uint8Array(paddedLength);
+        padded.fill(0xff);
+        padded.set(raw);
+
+        state.firmware = padded;
+        state.firmwareSize = raw.length;
+        state.blockCount = padded.length / 16;
+        $('fileSize').textContent = `${raw.length} B, padded ${padded.length} B`;
+        updateStats(0);
+        logEvent('SYS', 'file-loaded', {
+            file: file.name,
+            size: raw.length,
+            padded_size: padded.length,
+            blocks: state.blockCount
+        });
+    }
+
+    async function connect() {
+        const serviceUuid = $('serviceUuid').value.trim() || DEFAULT_SERVICE;
+        const charUuid = $('charUuid').value.trim() || DEFAULT_CHAR;
+        const options = { optionalServices: [serviceUuid], acceptAllDevices: true };
+        const prefix = $('namePrefix').value.trim();
+        if ($('hideUnknown').checked) {
+            options.acceptAllDevices = false;
+            options.filters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz0123456789_'
+                .split('')
+                .map(namePrefix => ({ namePrefix }));
+        }
+        if (prefix) {
+            options.acceptAllDevices = false;
+            options.filters = prefix.split(',').map(x => ({ namePrefix: x.trim() })).filter(x => x.namePrefix);
+        }
+
+        logEvent('SYS', 'request-device', { serviceUuid, charUuid });
+        state.device = await navigator.bluetooth.requestDevice(options);
+        state.device.addEventListener('gattserverdisconnected', () => {
+            logEvent('SYS', 'disconnected');
+            setStatus('已断开', 'warn');
+            $('startBtn').disabled = true;
+        });
+        $('deviceName').textContent = state.device.name || '(unnamed)';
+        setStatus(`连接 ${state.device.name || '(unnamed)'}`);
+        state.server = await state.device.gatt.connect();
+        state.service = await state.server.getPrimaryService(serviceUuid);
+        state.characteristic = await state.service.getCharacteristic(charUuid);
+        $('charProps').textContent = characteristicPropsText(state.characteristic);
+        $('startBtn').disabled = !state.firmware;
+        setStatus('已连接', 'ok');
+        logEvent('SYS', 'connected', {
+            device: state.device.name || '',
+            props: $('charProps').textContent
+        });
+    }
+
+    function disconnect() {
+        if (state.device && state.device.gatt.connected) state.device.gatt.disconnect();
+    }
+
+    async function startOta() {
+        if (!state.characteristic) throw new Error('未连接 OTA 特征');
+        if (!state.firmware || !state.blockCount) throw new Error('未选择固件');
+
+        const readEvery = Number($('readEvery').value) || 0;
+        const uiEvery = Math.max(1, Number($('uiEvery').value) || 32);
+        const yieldEvery = Math.max(0, Number($('yieldEvery').value) || 0);
+        const startDelayMs = Math.max(0, Number($('startDelayMs').value) || 0);
+        const readAtEnd = $('readAtEnd').checked;
+
+        state.running = true;
+        state.abort = false;
+        state.startTime = nowMs();
+        state.writeDurations = [];
+        state.readDurations = [];
+        $('startBtn').disabled = true;
+        $('abortBtn').disabled = false;
+        setStatus('OTA 进行中');
+        logEvent('SYS', 'ota-start', {
+            blocks: state.blockCount,
+            readEvery,
+            writeMode: $('writeMode').value,
+            selectedApi: selectedWriteApi()
+        });
+
+        await writeBytes(fromHex('00ff'), 'start-00ff');
+        await writeBytes(fromHex('01ff'), 'start-01ff');
+        if (startDelayMs) await sleep(startDelayMs);
+
+        for (let block = 0; block < state.blockCount; block++) {
+            if (state.abort) throw new Error('用户停止 OTA');
+            await writeBytes(makeBlock(block), 'write-block', block);
+
+            const done = block + 1;
+            if (readEvery > 0 && done < state.blockCount && done % readEvery === 0) {
+                await readCheckpoint(block);
+            }
+            if (done % uiEvery === 0 || done === state.blockCount) {
+                updateStats(done);
+                setStatus(`OTA ${done}/${state.blockCount}`);
+            }
+            if (yieldEvery > 0 && done % yieldEvery === 0) {
+                await nextFrame();
+            }
+        }
+
+        const last = state.blockCount - 1;
+        const end = new Uint8Array([
+            0x02, 0xff,
+            last & 0xff, (last >>> 8) & 0xff,
+            (~last) & 0xff, ((~last) >>> 8) & 0xff
+        ]);
+        await writeBytes(end, 'end-02ff', last);
+        if (readAtEnd) {
+            try {
+                await readCheckpoint(last);
+            } catch (err) {
+                logEvent('SYS', 'read-after-end-failed', { error: String(err) });
+            }
+        }
+
+        updateStats(state.blockCount);
+        const elapsed = (nowMs() - state.startTime) / 1000;
+        const speed = state.firmware.length / elapsed;
+        setStatus(`OTA 完成：${elapsed.toFixed(3)} s, ${speed.toFixed(0)} B/s`, 'ok');
+        logEvent('SYS', 'ota-done', {
+            elapsed_s: Number(elapsed.toFixed(3)),
+            padded_size: state.firmware.length,
+            speed_Bps: Number(speed.toFixed(1))
+        });
+    }
+
+    function downloadLog() {
+        const data = {
+            generated_at: wallClock(),
+            serviceUuid: $('serviceUuid').value.trim(),
+            charUuid: $('charUuid').value.trim(),
+            firmwareSize: state.firmwareSize,
+            blockCount: state.blockCount,
+            settings: {
+                writeMode: $('writeMode').value,
+                readEvery: Number($('readEvery').value) || 0,
+                uiEvery: Number($('uiEvery').value) || 0,
+                yieldEvery: Number($('yieldEvery').value) || 0,
+                startDelayMs: Number($('startDelayMs').value) || 0,
+                readAtEnd: $('readAtEnd').checked,
+                verboseBlockLog: $('verboseBlockLog').checked
+            },
+            events: state.logs
+        };
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `tlsr825x-telink-ota-log-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+    }
+
+    $('file').addEventListener('change', async (event) => {
+        try {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+            await loadFirmware(file);
+            $('startBtn').disabled = !state.characteristic;
+        } catch (err) {
+            setStatus(String(err), 'danger');
+            logEvent('ERR', 'file-load-failed', { error: String(err) });
+        }
+    });
+
+    $('connectBtn').addEventListener('click', async () => {
+        try {
+            await connect();
+        } catch (err) {
+            setStatus(String(err), 'danger');
+            logEvent('ERR', 'connect-failed', { error: String(err) });
+        }
+    });
+    $('disconnectBtn').addEventListener('click', disconnect);
+    $('startBtn').addEventListener('click', async () => {
+        try {
+            await startOta();
+        } catch (err) {
+            setStatus(String(err), 'danger');
+            logEvent('ERR', 'ota-failed', { error: String(err) });
+        } finally {
+            state.running = false;
+            $('abortBtn').disabled = true;
+            $('startBtn').disabled = !(state.characteristic && state.firmware);
+        }
+    });
+    $('abortBtn').addEventListener('click', () => {
+        state.abort = true;
+        logEvent('SYS', 'abort-requested');
+    });
+    $('downloadBtn').addEventListener('click', downloadLog);
+    $('clearBtn').addEventListener('click', () => {
+        state.logs = [];
+        $('log').textContent = '';
+    });
+
+    if (!navigator.bluetooth) {
+        setStatus('当前浏览器不支持 WebBluetooth', 'danger');
+    }
+})();
+</script>
+</body>
+</html>
